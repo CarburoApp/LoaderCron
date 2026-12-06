@@ -4,7 +4,7 @@ on:
   release:
     types: [created]
 
-permissions: 
+permissions:
   contents: write
 
 jobs:
@@ -21,9 +21,36 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Get library version from POM
+        run: |
+          VERSION=$(python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+          root = ET.parse('pom.xml').getroot()
+
+          for dep in root.findall('m:dependencies/m:dependency', ns):
+              if (
+                  dep.findtext('m:groupId', namespaces=ns) == 'app.carburo.utils'
+                  and dep.findtext('m:artifactId', namespaces=ns) == 'fuel-station-http-library'
+              ):
+                  version = dep.findtext('m:version', namespaces=ns)
+                  if not version:
+                      raise SystemExit('Library version not found')
+                  print(version)
+                  break
+          else:
+              raise SystemExit('Library dependency not found')
+          PY
+          )
+
+          echo "FUEL_LIB_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Detected library version: $VERSION"
+
       - name: Download library
         run: |
-          curl -L -o fuel-lib.jar https://github.com/CarburoApp/fuel-station-http-library/releases/download/v1.0.1/fuel-station-http-library-1.0.1.jar
+          curl -fL -o fuel-lib.jar \
+            "https://github.com/CarburoApp/fuel-station-http-library/releases/download/v${FUEL_LIB_VERSION}/fuel-station-http-library-${FUEL_LIB_VERSION}.jar"
 
       - name: Install library
         run: |
@@ -31,7 +58,7 @@ jobs:
             -Dfile=fuel-lib.jar \
             -DgroupId=app.carburo.utils \
             -DartifactId=fuel-station-http-library \
-            -Dversion=1.0 \
+            -Dversion="${FUEL_LIB_VERSION}" \
             -Dpackaging=jar
 
       - name: Build with Maven
